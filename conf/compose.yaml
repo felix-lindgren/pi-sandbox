@@ -37,10 +37,18 @@ services:
     stdin_open: true
     tty: true
 
+    init: true
+
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
+
+    # Guard against accidental host resource exhaustion (runaway builds,
+    # fork bombs, memory-hungry test runs). Override via env if needed.
+    mem_limit: ${PI_MEM_LIMIT:-4g}
+    cpus: ${PI_CPUS:-2}
+    pids_limit: ${PI_PIDS_LIMIT:-2048}
 
   egress-proxy:
     build:
@@ -48,6 +56,19 @@ services:
       dockerfile: Dockerfile.proxy
 
     image: pi-egress-proxy:latest
+
+    init: true
+
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      # Squid starts as root then drops to the 'proxy' user; it needs
+      # SETUID/SETGID for that switch. Everything else stays dropped.
+      - SETUID
+      - SETGID
+      - DAC_OVERRIDE
 
     volumes:
       - ${PI_SANDBOX_DIR}/squid.conf:/etc/squid/squid.conf:ro
