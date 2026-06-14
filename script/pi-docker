@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PI_SANDBOX_DIR="${PI_SANDBOX_DIR:-$HOME/.local/share/pi-sandbox}"
+PI_STATE_DIR="${PI_STATE_DIR:-$HOME/.local/state/pi-sandbox}"
+PI_WORKSPACE="${PI_WORKSPACE:-$PWD}"
+
+mkdir -p \
+  "$PI_STATE_DIR/home" \
+  "$PI_STATE_DIR/npm" \
+  "$PI_STATE_DIR/cache"
+
+if [[ ! -f "$PI_SANDBOX_DIR/compose.yaml" ]]; then
+  echo "Missing $PI_SANDBOX_DIR/compose.yaml"
+  exit 1
+fi
+
+if [[ -z "${OPENAI_BASE_URL:-}" ]]; then
+  echo "OPENAI_BASE_URL is not set."
+  echo "Example:"
+  echo "  export OPENAI_BASE_URL=https://llm.your-domain.se/v1"
+  echo "  export OPENAI_API_KEY=..."
+  exit 1
+fi
+
+python3 - "$OPENAI_BASE_URL" "${PI_ALLOWED_HOSTS:-}" > "$PI_STATE_DIR/allowed_domains.txt" <<'PY'
+import sys
+from urllib.parse import urlparse
+
+base_url = sys.argv[1]
+extra = sys.argv[2] if len(sys.argv) > 2 else ""
+
+hosts = []
+
+def add(value: str):
+    value = value.strip()
+    if not value:
+        return
+
+    # Accept either full URLs or bare hostnames.
+    if "://" in value:
+        host = urlparse(value).hostname
+    else:
+        host = value.split("/")[0].split(":")[0]
+
+    if host and host not in hosts:
+        hosts.append(host)
+
+add(base_url)
+
+for item in extra.replace(",", " ").split():
+    add(item)
+
+for host in hosts:
+    print(host)
+PY
+
+export PI_SANDBOX_DIR
+export PI_STATE_DIR
+export PI_WORKSPACE
+export HOST_UID
+export HOST_GID
+
+HOST_UID="$(id -u)"
+HOST_GID="$(id -g)"
+
+# Stable-ish compose project name, but unique per repo path.
+repo_hash="$(printf '%s' "$PI_WORKSPACE" | sha1sum | cut -c1-8)"
+project_name="pi-${repo_hash}"
+
+docker compose \
+  --project-name "$project_name" \
+  -f "$PI_SANDBOX_DIR/compose.yaml" \
+  run --rm --build pi "$@"

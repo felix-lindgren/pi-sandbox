@@ -1,0 +1,63 @@
+FROM node:24-bookworm-slim
+
+ARG USERNAME=dev
+ARG HOST_UID=1000
+ARG HOST_GID=1000
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV TERM=xterm-256color
+ENV COLORTERM=truecolor
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    bash \
+    ca-certificates \
+    curl \
+    git \
+    openssh-client \
+    ripgrep \
+    fd-find \
+    jq \
+    less \
+    procps \
+    build-essential \
+    python3 \
+    python3-venv \
+    python3-pip \
+    python3-dev \
+    pkg-config \
+  && rm -rf /var/lib/apt/lists/*
+
+RUN npm install -g --ignore-scripts @earendil-works/pi-coding-agent
+
+RUN set -eux; \
+  if getent group "${HOST_GID}" >/dev/null; then \
+    existing_group="$(getent group "${HOST_GID}" | cut -d: -f1)"; \
+    if [ "${existing_group}" != "${USERNAME}" ]; then \
+      groupmod -n "${USERNAME}" "${existing_group}"; \
+    fi; \
+  else \
+    groupadd --gid "${HOST_GID}" "${USERNAME}"; \
+  fi; \
+  if getent passwd "${HOST_UID}" >/dev/null; then \
+    existing_user="$(getent passwd "${HOST_UID}" | cut -d: -f1)"; \
+    if [ "${existing_user}" != "${USERNAME}" ]; then \
+      usermod -l "${USERNAME}" -d "/home/${USERNAME}" -m "${existing_user}"; \
+    fi; \
+  else \
+    useradd --uid "${HOST_UID}" --gid "${HOST_GID}" -m -s /bin/bash "${USERNAME}"; \
+  fi; \
+  usermod --gid "${HOST_GID}" "${USERNAME}"; \
+  mkdir -p "/home/${USERNAME}/.pi/agent" "/home/${USERNAME}/.npm" "/home/${USERNAME}/.cache"; \
+  chown -R "${HOST_UID}:${HOST_GID}" "/home/${USERNAME}"
+
+RUN printf '%s\n' \
+  '#!/usr/bin/env bash' \
+  'set -e' \
+  'git config --global --add safe.directory /workspace >/dev/null 2>&1 || true' \
+  'exec pi "$@"' \
+  > /usr/local/bin/pi-entrypoint \
+  && chmod +x /usr/local/bin/pi-entrypoint
+
+USER ${USERNAME}
+WORKDIR /workspace
+ENTRYPOINT ["pi-entrypoint"]

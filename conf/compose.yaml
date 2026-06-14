@@ -1,0 +1,67 @@
+services:
+  pi:
+    build:
+      context: ${PI_SANDBOX_DIR}
+      dockerfile: Dockerfile.pi
+      args:
+        HOST_UID: ${HOST_UID}
+        HOST_GID: ${HOST_GID}
+
+    image: pi-dev-sandbox:${HOST_UID}-${HOST_GID}
+    working_dir: /workspace
+
+    volumes:
+      - ${PI_WORKSPACE}:/workspace
+      - ${PI_STATE_DIR}/home:/home/dev/.pi/agent
+      - ${PI_STATE_DIR}/npm:/home/dev/.npm
+      - ${PI_STATE_DIR}/cache:/home/dev/.cache
+
+    environment:
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+
+      HTTP_PROXY: http://egress-proxy:3128
+      HTTPS_PROXY: http://egress-proxy:3128
+      ALL_PROXY: http://egress-proxy:3128
+      NO_PROXY: localhost,127.0.0.1,egress-proxy
+
+      TERM: xterm-256color
+      COLORTERM: truecolor
+
+    networks:
+      - pi_internal
+
+    depends_on:
+      - egress-proxy
+
+    stdin_open: true
+    tty: true
+
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  egress-proxy:
+    build:
+      context: ${PI_SANDBOX_DIR}
+      dockerfile: Dockerfile.proxy
+
+    image: pi-egress-proxy:latest
+
+    volumes:
+      - ${PI_SANDBOX_DIR}/squid.conf:/etc/squid/squid.conf:ro
+      - ${PI_STATE_DIR}/allowed_domains.txt:/etc/squid/allowed_domains.txt:ro
+
+    networks:
+      - pi_internal
+      - pi_egress
+
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+networks:
+  pi_internal:
+    internal: true
+
+  pi_egress:
